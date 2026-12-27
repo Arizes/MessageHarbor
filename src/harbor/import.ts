@@ -1,6 +1,6 @@
 import { readPackageEntries } from '../services/packageZipReader';
 import { parseMessagesJsonDetailed, parseSnowflakeJson } from '../utils/jsonParser';
-import { parseMessagesCsv } from '../utils/csvParser';
+import { parseMessagesCsvDetailed } from '../utils/csvParser';
 import type { Row } from './search';
 
 const entry = /(?:^|\/)c?(\d+)\/(channel\.json|messages\.(?:json|csv))$/i;
@@ -39,17 +39,36 @@ export async function readArchive(file: File, progress: (percent: number) => voi
         const [, channel, name] = entry.exec(path)!;
         const text = new TextDecoder().decode(bytes);
         if (name.toLowerCase() === 'channel.json') {
-          const meta = parseSnowflakeJson<Channel>(text);
-          if (String(meta.id) === channel) channels.set(channel, meta);
+          try {
+            const meta = parseSnowflakeJson<Channel>(text);
+            if (String(meta.id) === channel && (!meta.guild || id.test(meta.guild.id)))
+              channels.set(channel, meta);
+          } catch {
+            // A channel label is optional. The folder still identifies the conversation.
+          }
           return;
         }
         const json = name.toLowerCase().endsWith('.json');
-        const parsed = json ? parseMessagesJsonDetailed(text) : null;
-        if (parsed && !parsed.rawCount && !/^\s*\[\s*\]\s*$/.test(text))
+        const parsed = json ? parseMessagesJsonDetailed(text) : parseMessagesCsvDetailed(text);
+        if (
+          'fields' in parsed &&
+          text.trim() &&
+          (!['ID', 'Timestamp', 'Contents', 'Attachments'].every((key) =>
+            parsed.fields.includes(key),
+          ) ||
+            parsed.errors.some((error) => error.type === 'Quotes'))
+        )
+          throw Error('Unreadable CSV in channel ' + channel);
+        if (json && !parsed.rawCount && !/^\s*\[\s*\]\s*$/.test(text))
           throw Error('Unreadable messages in channel ' + channel);
-        const messages = parsed ? parsed.messages : parseMessagesCsv(text);
-        if (parsed) skipped += parsed.rawCount - messages.length;
-        for (const m of messages) rows.push({ ...m, channel, label: '' });
+        skipped += parsed.rawCount - parsed.messages.length;
+        for (const m of parsed.messages) {
+          if (!id.test(m.id) || !m.timestamp || m.timestamp === 'null') {
+            skipped++;
+            continue;
+          }
+          rows.push({ ...m, channel, label: '' });
+        }
       },
     });
     for (const row of rows) {
@@ -62,15 +81,23 @@ export async function readArchive(file: File, progress: (percent: number) => voi
   }
   if (!rows.length)
     throw Error('No messages found. Choose a Discord data package or a MessageHarbor export.');
-  const seen = new Set<string>();
+  const seen = new Map<string, Row>();
+  let kept = 0;
   for (const r of rows) {
+    const previous = seen.get(r.id);
+    if (previous && !/\.json$/i.test(file.name) && JSON.stringify(previous) === JSON.stringify(r)) {
+      skipped++;
+      continue;
+    }
     if (
       ![r.id, r.channel, r.guild ?? '0'].every((v) => typeof v === 'string' && id.test(v)) ||
       seen.has(r.id)
     )
       throw Error('Invalid or duplicate message or channel ID.');
-    seen.add(r.id);
+    seen.set(r.id, r);
+    rows[kept++] = r;
   }
+  rows.length = kept;
   rows.sort((a, b) => b.id.length - a.id.length || (a.id < b.id ? 1 : -1));
   return { rows, skipped };
 }

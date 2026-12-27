@@ -13,6 +13,7 @@ function App() {
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [error, setError] = useState('');
   const [results, setResults] = useState<(Row & { i: number })[]>([]);
   const [count, setCount] = useState(0);
@@ -28,7 +29,10 @@ function App() {
     w.onerror = () =>
       setError('The archive worker stopped. Try a smaller file or reopen this tab.');
     w.onmessage = ({ data }) => {
-      if (data.error) setError(data.error);
+      if (data.exportError) {
+        setSaving(false);
+        setExportError(data.exportError);
+      } else if (data.error) setError(data.error);
       else if (data.progress != null) setProgress(data.progress);
       else if (data.channels) setInfo(data);
       else if (data.blob) {
@@ -70,6 +74,7 @@ function App() {
   }
 
   function save(ids: number[]) {
+    setExportError('');
     setSaving(true);
     worker.current?.postMessage({ exportIds: ids });
   }
@@ -152,7 +157,10 @@ function App() {
               {info.channels.length === 1 ? 'conversation' : 'conversations'}
             </span>
           </div>
-          {info.skipped > 0 && <p role="alert">{info.skipped} unrecognized rows skipped.</p>}
+          {info.skipped > 0 && (
+            <p role="alert">{info.skipped} invalid or duplicate rows skipped.</p>
+          )}
+          {exportError && <p role="alert">Export failed. {exportError}</p>}
           <div className="controls">
             <input
               type="search"

@@ -129,12 +129,15 @@ export function parseMessagesJsonDetailed(text: string): ParsedMessagesJson {
   for (const row of parsed) {
     if (typeof row === 'object' && row !== null && 'ID' in row && 'Timestamp' in row) {
       const r = row as Record<string, unknown>;
+      const attachments = r.Attachments;
+      const list = Array.isArray(attachments) && attachments.every(a => typeof a === 'string');
+      if (attachments != null && typeof attachments !== 'string' && !list) continue;
       messages.push({
         id: String(r.ID),
         timestamp: String(r.Timestamp),
         content: typeof r.Contents === 'string' ? r.Contents : '',
-        attachments: parseAttachmentCell(
-          typeof r.Attachments === 'string' ? r.Attachments : undefined,
+        attachments: list ? attachments : parseAttachmentCell(
+          typeof attachments === 'string' ? attachments : undefined,
         ),
       });
     } else if (sampleDroppedKeys === null && typeof row === 'object' && row !== null) {

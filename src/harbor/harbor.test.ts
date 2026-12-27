@@ -59,3 +59,69 @@ test('reject invalid or duplicate IDs', async () => {
   });
   await expect(readArchive(file, () => {})).rejects.toThrow(/duplicate/);
 });
+
+test('emoji variation selectors do not link unrelated symbols', () => {
+  const db = new Archive(
+    ['love ❤️', 'warn ⚠️', '🔥', 'cafe\u0301', '$100', '100 people', 'C++', 'plan c'].map(
+      (content, i) => ({
+        content,
+        id: String(i),
+        channel: '1',
+        label: 'dm',
+        timestamp: '',
+        attachments: [],
+      }),
+    ),
+  );
+  for (const [text, index] of [
+    ['❤️', 0],
+    ['🔥', 2],
+    ['café', 3],
+    ['$100', 4],
+    ['C++', 6],
+  ] as const)
+    expect(db.search({ ...q, text })).toEqual([index]);
+});
+function readFixture(entries: Record<string, string>) {
+  const zip = zipSync(
+    Object.fromEntries(
+      Object.entries(entries).map(([name, text]) => ['messages/c200/' + name, bytes(text)]),
+    ),
+  );
+  return readArchive(new File([zip as BlobPart], 'data.zip'), () => {});
+}
+test('CRLF attachments survive a missing timestamp and broken channel metadata', async () => {
+  const result = await readFixture({
+    'messages.csv':
+      'ID,Timestamp,Contents,Attachments\r\n101,t,ok,https://example.org/file\r\n102,,bad,\r\n',
+    'channel.json': '{',
+  });
+  expect(result.skipped).toBe(1);
+  expect(result.rows[0]).toMatchObject({
+    label: 'Conversation 200',
+    attachments: ['https://example.org/file'],
+  });
+});
+test('renamed headers identify the unreadable channel', async () => {
+  await expect(
+    readFixture({ 'messages.csv': 'Identifier,Timestamp,Contents,Attachments\n1,t,ok,\n' }),
+  ).rejects.toThrow(/CSV in channel 200/);
+});
+test('ZIP skips invalid IDs and exact duplicates, keeping array attachments', async () => {
+  const row = {
+    ID: '1',
+    Timestamp: 't',
+    Contents: 'ok',
+    Attachments: ['https://example.org/file'],
+  };
+  const result = await readFixture({
+    'messages.json': JSON.stringify([row, { ...row, ID: null }]),
+    'messages.csv': 'ID,Timestamp,Contents,Attachments\n1,t,ok,https://example.org/file\n',
+  });
+  expect(result.rows).toHaveLength(1);
+  expect(result.skipped).toBe(2);
+  expect(result.rows[0].attachments).toEqual(row.Attachments);
+  await expect(
+    readFixture({ 'messages.json': JSON.stringify([row, { ...row, Contents: 'changed' }]) }),
+  ).rejects.toThrow(/duplicate/);
+});

@@ -18,7 +18,7 @@ function terms(text: string) {
     text
       .normalize('NFKC')
       .toLowerCase()
-      .match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [],
+      .match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [],
   );
 }
 
@@ -48,15 +48,18 @@ export class Archive {
         return list[j] === i;
       });
     }
-    const literal = text.trim().toLowerCase();
-    if (channel || files || (literal && !words.size)) {
-      const symbolsOnly = literal && !words.size;
+    const literals = text
+      .normalize('NFKC')
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((part) => /[^\p{L}\p{M}\p{N}_]/u.test(part));
+    if (channel || files || literals.length) {
       hits = hits.filter((i) => {
         const row = this.rows[i];
         return (
           (!channel || row.channel === channel) &&
           (!files || row.attachments.length) &&
-          (!symbolsOnly || row.content.toLowerCase().includes(literal))
+          literals.every((part) => row.content.normalize('NFKC').toLowerCase().includes(part))
         );
       });
     }

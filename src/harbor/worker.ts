@@ -43,6 +43,10 @@ self.onmessage = async ({
       self.postMessage({ request, results, count: hits.length });
     }
   } catch (error) {
+    if (data.exportIds) {
+      self.postMessage({ exportError: 'Try selecting fewer messages.' });
+      return;
+    }
     self.postMessage({
       error: error instanceof Error ? error.message : 'Unable to read this archive.',
     });

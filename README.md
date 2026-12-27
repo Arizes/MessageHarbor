@@ -21,7 +21,7 @@ Open the local address printed by Vite. Use `npm run dev` while editing.
 ## Search and export
 
 1. Open a [Discord data package](https://support.discord.com/hc/en-us/articles/360004957991-Your-Discord-Data-Package) ZIP or a MessageHarbor JSON file. A personal package contains messages you sent. A server export can include other authors.
-2. Search for whole words in any order. Every word must match. You can narrow results to one conversation or messages with files. A query made entirely of symbols searches for that literal string.
+2. Search for whole words in any order. Every word must match. You can narrow results to one conversation or messages with files. Terms containing symbols also require a literal match, so searching for `C++` excludes messages that only mention `C`.
 3. Check messages and choose **Find similar** to rank other messages by shared words. This clears the text search and hides the examples. The conversation and attachment filters still apply. A high rank never selects a message.
 4. **Export matches** saves all results across pages. **Export selected** saves only checked rows, including selections on other pages. Changing filters clears selections. JSON exports include attachment URLs, which may expire. They do not include the files themselves.
 
@@ -51,7 +51,9 @@ Review prints current author IDs, message text and attachment paths. The tool st
 npm run moderate -- delete CHANNEL_ID messages.harbor.json
 ```
 
-The delete command repeats the live review and requires you to type a phrase containing the count and channel ID. Deletion is permanent. Discord can accept some batches before a later request fails. Check the accepted IDs in the log and make a fresh selection before retrying. Messages can still change after review. The CLI cannot lock them.
+The delete command shows the live messages and asks you to type a phrase containing the count and channel ID. It checks them again after confirmation. Deletion is permanent. Discord can accept some batches before a later request fails. Check the accepted IDs in the log and make a fresh selection before retrying. Messages can still change after the final check. The CLI cannot lock them.
+
+If a request fails, the CLI lists the IDs to check in Discord. A lost response can mean a request succeeded. If there are still unsent rows, the CLI saves them beside the selection in a new `.remaining.harbor.json` file. Open it in MessageHarbor and select the messages again. This file contains private message content. Keep it with your other private exports.
 
 Discord accepts [bulk deletes](https://docs.discord.com/developers/resources/message#bulk-delete-messages) of 2–100 recent messages from one server channel. The tool sends single requests for older messages, messages within a minute of the two-week cutoff and lone messages. It follows [Discord's retry delays](https://docs.discord.com/developers/topics/rate-limits). No classifier can remove these network limits.
 
@@ -75,6 +77,18 @@ Two Apache-2.0 projects stood out in the December 2026 review. Star counts are r
 Neither project ships in MessageHarbor. Before adding one, compare it against the current ranker on labeled examples from unseen conversations. Measure precision among the first 20 results, latency and memory on the target machine. Keep human review separate from ranking.
 
 ## Verification
+
+### Live deletion test
+
+Use a private server text channel where the bot can view the channel, read history, send messages and manage messages. Set `DISCORD_BOT_TOKEN` as described above. Replace `CHANNEL_ID` with that channel's numeric ID.
+
+```sh
+node scripts/harbor-live.mjs CHANNEL_ID
+```
+
+This command posts three temporary messages. It deletes the first and third together, verifies that the middle message survived, then deletes that message individually. Only Discord's [Unknown Message response](https://docs.discord.com/developers/topics/opcodes-and-status-codes#json-json-error-codes) counts as proof of removal. If the test fails, it tries to clean up the messages it created. Check the test channel for leftovers after a network failure or interruption.
+
+### Local checks
 
 Run `npm run test:harbor` for the archive and mocked moderation tests. Run `npm run bench` for the synthetic search benchmark.
 

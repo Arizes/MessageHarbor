@@ -11,18 +11,18 @@ import type { PackageMessage } from '@/features/package/packageTypes';
  * downstream consumers see a real list (#159).
  */
 export function parseMessagesCsv(csv: string): PackageMessage[] {
+  return parseMessagesCsvDetailed(csv).messages;
+}
+
+export function parseMessagesCsvDetailed(csv: string) {
   const result = Papa.parse<Record<string, string>>(csv, {
     header: true,
     skipEmptyLines: true,
-    // Discord CSVs are LF-terminated. Papaparse's auto newline detection
-    // picks `\r\n` when it sees a stray CR inside quoted content, which
-    // then treats the rest of the file as one single field and collapses
-    // hundreds of rows into one. Force `\n` to match Discord's actual
-    // format. Verified against a 763-message DM export.
-    newline: '\n',
+    // Detect line endings from the header. Quoted messages can contain stray CRs.
+    newline: csv.split('\n', 1)[0].endsWith('\r') ? '\r\n' : '\n',
   });
 
-  return result.data
+  const messages = result.data
     .filter((row) => row.ID && row.Timestamp)
     .map((row) => ({
       id: row.ID,
@@ -30,6 +30,7 @@ export function parseMessagesCsv(csv: string): PackageMessage[] {
       content: row.Contents ?? '',
       attachments: parseAttachmentCell(row.Attachments),
     }));
+  return { messages, rawCount: result.data.length, fields: result.meta.fields ?? [], errors: result.errors };
 }
 
 /**

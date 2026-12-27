@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { discord, serverChannel, snapshot, review, removeReviewed } from './harbor-api.mjs';
 
@@ -11,7 +11,18 @@ async function run() {
   const api = discord(process.env.DISCORD_BOT_TOKEN);
   const channel = await serverChannel(api, id);
   if (action === 'export') {
+    const exists = await access(path).then(() => true, (error) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    });
+    if (exists) throw Error('Choose a new file name. The export already exists.');
     const data = await snapshot(api, channel, Number(limit ?? 1000));
+    const blank = data.rows.filter((row) => !row.content && !row.attachments.length).length;
+    if (blank)
+      console.warn(
+        blank,
+        'messages have no visible text or files. Check the Message Content intent.',
+      );
     await writeFile(path, JSON.stringify(data), { flag: 'wx', mode: 0o600 });
     console.log('Saved', data.rows.length, 'messages. Open this file in MessageHarbor.');
     return;
@@ -41,9 +52,29 @@ async function run() {
   } finally {
     terminal.close();
   }
-  await removeReviewed(api, channel, rows, (ids) =>
-    console.log('Discord accepted deletion for', ids.join(', ')),
-  );
+  const current = await review(api, channel, { format: 'harbor-1', selected: true, rows });
+  try {
+    await removeReviewed(
+      api,
+      channel,
+      current,
+      (ids, state) => console.log('Deletion', state, ids.join(', ')),
+      (ids) => console.log('Requesting deletion for', ids.join(', ')),
+    );
+  } catch (error) {
+    if (error.uncertain)
+      console.error('Check these IDs in Discord before retrying', error.uncertain.join(', '));
+    if (error.unattempted?.length) {
+      const remaining = path + '.' + Date.now() + '.remaining.harbor.json';
+      await writeFile(
+        remaining,
+        JSON.stringify({ format: 'harbor-1', selected: false, rows: error.unattempted }),
+        { flag: 'wx', mode: 0o600 },
+      );
+      console.error('Open the unsent rows in MessageHarbor and select them again', remaining);
+    }
+    throw error;
+  }
 }
 
 run().catch((e) => {

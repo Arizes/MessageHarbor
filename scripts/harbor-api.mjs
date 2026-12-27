@@ -25,12 +25,20 @@ export function discord(token, send = fetch, wait = sleep) {
         await wait(Math.ceil(delay * 1000) + 100);
         continue;
       }
-      if (!response.ok)
-        throw Error(
-          'Discord returned HTTP ' +
-            response.status +
-            '. Check channel access and bot permissions.',
+      if (!response.ok) {
+        const details = await response.json().catch(() => null);
+        throw Object.assign(
+          Error(
+            'Discord returned HTTP ' +
+              response.status +
+              '. Check channel access and bot permissions.',
+          ),
+          {
+            status: response.status,
+            discordCode: details?.code,
+          },
         );
+      }
       if (response.headers.get('X-RateLimit-Remaining') === '0')
         resume =
           Date.now() +
@@ -94,6 +102,7 @@ export async function review(api, channel, data) {
     throw Error('Select unique messages from this server channel only.');
   const pending = new Map(rows.map((r) => [r.id, r]));
   const verified = [];
+  const blank = [];
   // Fetch up to 100 neighboring messages per read, keeping only selected IDs.
   for (const row of [...rows].sort((a, b) =>
     a.id === b.id ? 0 : BigInt(a.id) > BigInt(b.id) ? -1 : 1,
@@ -106,8 +115,11 @@ export async function review(api, channel, data) {
       const expected = pending.get(m.id);
       if (!expected) continue;
       const live = normalize(m, channel);
-      if (!live.content && !live.attachments.length)
-        throw Error('Cannot review empty or hidden content. Check the Message Content intent.');
+      if (!live.content && !live.attachments.length) {
+        blank.push(m.id);
+        pending.delete(m.id);
+        continue;
+      }
       const paths = (urls) => urls.map((url) => new URL(url).pathname);
       if (
         live.content !== expected.content ||
@@ -121,25 +133,42 @@ export async function review(api, channel, data) {
     if (pending.has(row.id))
       throw Error('Message ' + row.id + ' is unavailable. Review a fresh selection.');
   }
+  if (blank.length)
+    throw Error(
+      'Empty or hidden messages. Check the Message Content intent. IDs ' + blank.join(', '),
+    );
   return verified;
 }
 
-export async function removeReviewed(api, channel, rows, report) {
+export async function removeReviewed(api, channel, rows, report, starting = () => {}) {
   const base = '/channels/' + channel.id + '/messages';
   const recent = (id) =>
     Number(BigInt(id) >> 22n) + 1420070400000 > Date.now() - 14 * 86400000 + 60000;
   for (let i = 0; i < rows.length;) {
-    const batch = rows
-      .slice(i, i + 100)
-      .map((r) => r.id)
-      .filter(recent);
-    if (batch.length >= 2) {
-      await api(base + '/bulk-delete', 'POST', { messages: batch });
-      i += batch.length;
-      report(batch);
-    } else {
-      await api(base + '/' + rows[i].id, 'DELETE');
-      report([rows[i++].id]);
+    const batch = [];
+    // Advance only over a contiguous run so mixed ages never skip a row.
+    while (batch.length < 100 && i + batch.length < rows.length) {
+      const id = rows[i + batch.length].id;
+      if (!recent(id)) break;
+      batch.push(id);
     }
+    if (!batch.length) batch.push(rows[i].id);
+    starting(batch);
+    try {
+      if (batch.length >= 2) await api(base + '/bulk-delete', 'POST', { messages: batch });
+      else await api(base + '/' + batch[0], 'DELETE');
+    } catch (error) {
+      if (batch.length === 1 && error.status === 404 && error.discordCode === 10008) {
+        report(batch, 'already absent');
+        i++;
+        continue;
+      }
+      throw Object.assign(Error(error.message, { cause: error }), {
+        uncertain: batch,
+        unattempted: rows.slice(i + batch.length),
+      });
+    }
+    report(batch, 'accepted');
+    i += batch.length;
   }
 }
