@@ -4,6 +4,21 @@ Search your Discord archive locally, find messages similar to ones you select, a
 
 MessageHarbor is a fork of [Discrub](https://github.com/pratherbytecraft/discrub). It reuses the ZIP reader and message parsers. The default build runs the new archive workspace. The [upstream documentation](UPSTREAM.md) covers the original product and its extension builds. Prather Bytecraft retains its rights under the [original license](LICENSE). This fork does not grant additional rights to the upstream code or trademarks.
 
+## Chrome and Edge extension
+
+[Download MessageHarbor 1.0.0](https://github.com/Arizes/MessageHarbor/releases/download/extension-v1.0.0/MessageHarbor-1.0.0.zip) and extract the ZIP into a folder you will keep.
+
+1. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
+2. Choose **Load unpacked** and select the folder containing `manifest.json`.
+3. Click MessageHarbor in the browser's Extensions menu. It opens a full tab.
+4. Pick **Try the demo**, search for `refund`, then select all matches. Export the selection or choose **Simulate deletion**. The demo only changes fictional data in that tab.
+
+Archive search, **Find similar** and export work without a server or Discord login. The extension does not read Discord tabs, cookies or browsing history. It cannot delete personal DMs. This release installs manually and requires manual updates.
+
+For bot moderation or Laya, follow the local setup below. In the extension, expand **Connect the local service for bots and Laya**. Start the service using the displayed command in place of `npm start`, then click **Connect**. Use only the ID shown by your own MessageHarbor installation. It authorizes that extension to access the configured channel through the local service on port 4174. The bot token stays in the Node process.
+
+To build from source after installing dependencies, run `npm run build:harbor-extension`. Load `dist/MessageHarbor` or share the versioned ZIP in `dist`. Other extension build commands in this repository belong to the original project.
+
 ## Run locally
 
 Use Node.js 22 or newer. The inherited dependency tree needs npm's legacy peer resolution. This build skips dependency install scripts, including the Cypress download.

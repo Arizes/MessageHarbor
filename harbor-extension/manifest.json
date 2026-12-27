@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MessageHarbor",
+  "version": "1.0.0",
+  "description": "Search Discord archives on your device, find similar posts, and export matches across conversations.",
+  "action": { "default_title": "Open MessageHarbor" },
+  "background": { "service_worker": "open.js" },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; worker-src 'self'; connect-src 'self' http://127.0.0.1:4174; base-uri 'none'"
+  }
+}

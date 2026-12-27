@@ -2,17 +2,21 @@ import { Archive, type Query } from './search';
 import { readArchive } from './import';
 import { TopicRanker } from './topic';
 import { local } from './local';
+import { demoRows } from './demo';
 import type { Plan } from './Moderation';
 
 let archive: Archive;
 let hits: number[] = [];
 let latest = 0;
+let demo = false;
 const ranker = new TopicRanker();
 let ranking = Promise.resolve();
 self.onmessage = async ({
   data,
 }: MessageEvent<{
   file?: File;
+  demoCount?: number;
+  simulate?: number[];
   query?: Query;
   page: number;
   exportIds?: number[];
@@ -22,10 +26,15 @@ self.onmessage = async ({
 }>) => {
   const { file, query, page, exportIds, request } = data;
   try {
-    if (file) {
-      const { rows, skipped } = await readArchive(file, (progress) =>
-        self.postMessage({ progress }),
-      );
+    if (file || (demo && data.simulate)) {
+      const removed = new Set(data.simulate);
+      if (file) demo = !!data.demoCount;
+      const { rows, skipped } = demo
+        ? {
+            rows: file ? demoRows(data.demoCount!) : archive.rows.filter((_, i) => !removed.has(i)),
+            skipped: 0,
+          }
+        : await readArchive(file!, (progress) => self.postMessage({ progress }));
       archive = new Archive(rows);
       const channels = Array.from(new Map(rows.map((r) => [r.channel, r.label])));
       self.postMessage({
@@ -37,6 +46,7 @@ self.onmessage = async ({
     } else if (data.selectAll) {
       if (request === latest) self.postMessage({ request, selection: hits });
     } else if (data.reviewIds) {
+      if (demo) throw Error('Demo messages cannot be sent to Discord.');
       const plan = await local<Plan>('review', {
         format: 'harbor-1',
         selected: true,

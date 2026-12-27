@@ -41,9 +41,9 @@ function history() {
   return { api, msgs, batches, reads: () => reads };
 }
 
-async function setup(t) {
+async function setup(t, extensionId) {
   const fixture = history();
-  const server = harborServer({ api: fixture.api, channelId: channel.id });
+  const server = harborServer({ api: fixture.api, channelId: channel.id, extensionId });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -60,6 +60,19 @@ async function setup(t) {
   }
   return { ...fixture, post };
 }
+test('local service only allows an explicitly paired extension', async (t) => {
+  const id = 'a'.repeat(32);
+  const origin = 'chrome-extension://' + id;
+  const unpaired = await setup(t);
+  await assert.rejects(unpaired.post('config', {}, origin), /Forbidden/);
+  const paired = await setup(t, id);
+  assert.equal((await paired.post('config', {}, origin)).channel, channel.id);
+  await assert.rejects(
+    paired.post('history', { count: 1 }, 'chrome-extension://' + 'b'.repeat(32)),
+    /Forbidden/,
+  );
+  assert.throws(() => harborServer({ extensionId: '*' }), /Invalid/);
+});
 test('1,000 selected messages use 10 history pages and 10 bulk deletes, preserving the neighbor', async (t) => {
   const { post, msgs, batches, reads } = await setup(t);
   const neighbor = msgs.at(-1).id;

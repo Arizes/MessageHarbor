@@ -81,7 +81,9 @@ function encoder() {
   return { score, stop };
 }
 
-export function harborServer({ api, channelId, model } = {}) {
+export function harborServer({ api, channelId, model, extensionId } = {}) {
+  if (extensionId && !/^[a-p]{32}$/.test(extensionId))
+    throw Error('Invalid MessageHarbor extension ID.');
   let plan,
     job,
     active = false;
@@ -189,7 +191,7 @@ export function harborServer({ api, channelId, model } = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.headers.host !== host) return res.writeHead(403).end();
     if (req.method === 'GET') {
-      const file = req.url === '/' ? 'index.html' : req.url.slice(1);
+      const file = req.url === '/' || req.url === '/?demo' ? 'index.html' : req.url.slice(1);
       if (!/^(index\.html|assets\/[a-zA-Z0-9_-]+\.(js|css))$/.test(file))
         return res.writeHead(404).end();
       try {
@@ -207,9 +209,16 @@ export function harborServer({ api, channelId, model } = {}) {
         return res.writeHead(404).end('Run npm run build first.');
       }
     }
+    const extension = extensionId && req.headers.origin === 'chrome-extension://' + extensionId;
+    if (extension && req.url.startsWith('/local/')) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'POST');
+      if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    }
     if (
       req.method !== 'POST' ||
-      req.headers.origin !== 'http://' + host ||
+      (!extension && req.headers.origin !== 'http://' + host) ||
       req.headers['content-type'] !== 'application/json' ||
       !req.url.startsWith('/local/')
     )
@@ -248,7 +257,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     : existsSync(python)
       ? encoder()
       : undefined;
-  const server = harborServer({ api, channelId, model });
+  const extensionId =
+    process.argv.find((arg) => arg.startsWith('--extension='))?.slice('--extension='.length) ||
+    process.env.HARBOR_EXTENSION_ID;
+  const server = harborServer({ api, channelId, model, extensionId });
   server.listen(Number(process.env.HARBOR_PORT || 4174), '127.0.0.1', () => {
     console.log('MessageHarbor http://127.0.0.1:' + server.address().port);
   });

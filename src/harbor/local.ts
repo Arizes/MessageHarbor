@@ -4,9 +4,11 @@ export interface Features {
   laya?: boolean;
 }
 
+export const extension = location.protocol === 'chrome-extension:';
 export async function local<T>(path: string, body: unknown = {}): Promise<T> {
-  if (location.hostname !== '127.0.0.1') throw Error('Use npm start to open the local workspace.');
-  const response = await fetch('/local/' + path, {
+  if (!extension && location.hostname !== '127.0.0.1')
+    throw Error('Use npm start to open the local workspace.');
+  const response = await fetch((extension ? 'http://127.0.0.1:4174' : '') + '/local/' + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

@@ -1,14 +1,31 @@
 import { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Row, Query } from './search';
-import { local, type Features } from './local';
+import { extension, local, type Features } from './local';
 import { Moderation, type Plan } from './Moderation';
 import './style.css';
 
 const initial: Query = { text: '', channel: '', files: false, examples: [] };
 
 function App() {
-  const [file, setFile] = useState<File>();
+  const [demoCount, setDemoCount] = useState(1000);
+  const [demo, setDemo] = useState(location.search === '?demo');
+  const [file, setFile] = useState<File | undefined>(() =>
+    demo ? new File([], 'demo') : undefined,
+  );
+  const [removed, setRemoved] = useState(0);
+  const [simulate, setSimulate] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState(false);
+  async function connect() {
+    try {
+      setFeatures(await local<Features>('config'));
+      setConnected(true);
+      setConnectionError(false);
+    } catch {
+      setConnectionError(true);
+    }
+  }
   const [progress, setProgress] = useState(0);
   const [info, setInfo] = useState<{
     channels: string[][];
@@ -24,6 +41,7 @@ function App() {
   const [reviewing, setReviewing] = useState(false);
   const [plan, setPlan] = useState<Plan>();
   useEffect(() => {
+    if (extension) return;
     local<Features>('config')
       .then(setFeatures)
       .catch(() => {});
@@ -106,9 +124,9 @@ function App() {
         setBusy(false);
       }
     };
-    w.postMessage({ file });
+    w.postMessage({ file, demoCount: demo ? demoCount : undefined });
     return () => w.terminate();
-  }, [file]);
+  }, [file, demo, demoCount]);
 
   useEffect(() => {
     if (!info) return;
@@ -160,13 +178,38 @@ function App() {
         <strong>MessageHarbor</strong>
         <span className="grow" />
         {file && !plan && !reviewing && (
-          <button onClick={() => location.reload()}>Close archive</button>
+          <button onClick={() => location.assign(location.pathname)}>
+            {demo ? 'Exit demo' : 'Close archive'}
+          </button>
         )}
       </header>
       {error ? (
         <section role="alert">
           <h1>Couldn’t open the archive</h1>
           <p>{error}</p>
+        </section>
+      ) : simulate ? (
+        <section>
+          <small>DEMO ONLY</small>
+          <h1>Remove {selected.size.toLocaleString()} sample messages?</h1>
+          <p>
+            This changes only the demo in this tab. No messages will be sent to Discord. Reload the
+            demo to restore the samples.
+          </p>
+          <div className="actions">
+            <button onClick={() => setSimulate(false)}>Cancel</button>
+            <button
+              className="primary"
+              onClick={() => {
+                worker.current?.postMessage({ simulate: [...selected] });
+                setRemoved(selected.size);
+                setSimulate(false);
+                filter({ ...initial, author: '', topic: '' });
+              }}
+            >
+              Remove from demo
+            </button>
+          </div>
         </section>
       ) : plan ? (
         <Moderation
@@ -198,6 +241,62 @@ function App() {
               onChange={(e) => setFile(e.target.files?.[0])}
             />
           </label>
+          <div className="demoTools">
+            <button
+              disabled={loading}
+              onClick={() => {
+                setDemo(true);
+                setFile(new File([], 'demo'));
+              }}
+            >
+              Try the demo
+            </button>
+            <select
+              disabled={loading}
+              aria-label="Demo size"
+              value={demoCount}
+              onChange={(e) => setDemoCount(Number(e.target.value))}
+            >
+              {[1000, 10000, 50000].map((n) => (
+                <option key={n} value={n}>
+                  {n.toLocaleString()} sample messages
+                </option>
+              ))}
+            </select>
+          </div>
+          {extension && (
+            <details>
+              <summary>
+                {connected
+                  ? 'Local service connected'
+                  : 'Connect the local service for bots and Laya'}
+              </summary>
+              <p>
+                From your MessageHarbor project folder, start the local service with this command.
+                Only use the ID shown in your own extension.
+              </p>
+              <code>npm start -- --extension={location.hostname}</code>
+              <div className="actions">
+                <button onClick={connect}>Connect</button>
+                <a
+                  href="https://github.com/Arizes/MessageHarbor#server-moderation"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Setup guide
+                </a>
+              </div>
+              {connectionError && (
+                <p role="alert">
+                  Couldn’t connect. Check the extension ID and restart the local service on port
+                  4174.
+                </p>
+              )}
+              {connected && !features.channel && !features.laya && (
+                <p>Connected. Configure a bot channel or Laya to enable more features.</p>
+              )}
+            </details>
+          )}
           {features.channel && (
             <div className="live">
               <small>BOT CHANNEL · {features.channel}</small>
@@ -250,12 +349,21 @@ function App() {
       ) : (
         <>
           <div className="heading">
-            <h1>Messages</h1>
+            <h1>{demo ? 'Demo messages' : 'Messages'}</h1>
             <span>
               {info.total.toLocaleString()} total in {info.channels.length.toLocaleString()}{' '}
               {info.channels.length === 1 ? 'conversation' : 'conversations'}
             </span>
           </div>
+          {demo && (
+            <aside role="status">
+              {removed > 0 ? 'Removed ' + removed.toLocaleString() + ' sample messages. ' : ''}This
+              demo uses fictional messages.{' '}
+              {info.total > 0
+                ? 'Try searching for “refund”, then select all matches.'
+                : 'Exit and reopen the demo to start again.'}
+            </aside>
+          )}
           {info.skipped > 0 && (
             <p role="alert">{info.skipped} invalid or duplicate rows skipped.</p>
           )}
@@ -376,18 +484,24 @@ function App() {
                 >
                   Export {selected.size} selected
                 </button>
-                {features.channel && (
-                  <button
-                    className="danger"
-                    disabled={busy || saving || selected.size > 50000}
-                    onClick={() => {
-                      setReviewing(true);
-                      setExportError('');
-                      worker.current?.postMessage({ reviewIds: [...selected] });
-                    }}
-                  >
-                    Review deletion · {selected.size}
+                {demo ? (
+                  <button disabled={busy || saving} onClick={() => setSimulate(true)}>
+                    Simulate deletion
                   </button>
+                ) : (
+                  features.channel && (
+                    <button
+                      className="danger"
+                      disabled={busy || saving || selected.size > 50000}
+                      onClick={() => {
+                        setReviewing(true);
+                        setExportError('');
+                        worker.current?.postMessage({ reviewIds: [...selected] });
+                      }}
+                    >
+                      Review deletion · {selected.size}
+                    </button>
+                  )
                 )}
               </>
             )}
@@ -396,11 +510,15 @@ function App() {
             {query.examples.length
               ? 'Ranked by shared words. Examples are hidden.'
               : 'Select examples to find similar messages. Changing filters clears selections.'}{' '}
-            {features.channel
-              ? 'Review up to 50,000 selected messages from the configured server channel.'
-              : 'Open a message in Discord to delete it manually. For server moderation, export the selected rows for review.'}
+            {demo
+              ? 'Demo deletion only changes the sample data.'
+              : features.channel
+                ? 'Review up to 50,000 selected messages from the configured server channel.'
+                : 'Open a message in Discord to delete it manually. For server moderation, export the selected rows for review.'}
           </aside>
-          {!busy && !count && <p>No matches. Try fewer words or clear a filter.</p>}
+          {!busy && !count && info.total > 0 && (
+            <p>No matches. Try fewer words or clear a filter.</p>
+          )}
           {!busy &&
             results.map((r) => (
               <article key={r.id}>
@@ -423,13 +541,15 @@ function App() {
                 </div>
                 <div className="meta">
                   <time>{r.timestamp.slice(0, 16).replace('T', ' ')}</time>
-                  <a
-                    href={`https://discord.com/channels/${r.guild ?? '@me'}/${r.channel}/${r.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Open in Discord ↗
-                  </a>
+                  {!demo && (
+                    <a
+                      href={`https://discord.com/channels/${r.guild ?? '@me'}/${r.channel}/${r.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open in Discord ↗
+                    </a>
+                  )}
                 </div>
               </article>
             ))}
