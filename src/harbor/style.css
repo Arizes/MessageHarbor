@@ -198,3 +198,68 @@ footer {
     width: 100%;
   }
 }
+.live {
+  border-top: 1px solid #ccd8d3;
+  margin-top: 24px;
+  padding-top: 20px;
+}
+.topic {
+  margin: 12px 0;
+}
+.topic button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.author,
+.live input,
+.review input {
+  background: white;
+  border: 1px solid #bbc9c4;
+  border-radius: 7px;
+  padding: 11px;
+  font: inherit;
+  min-width: 0;
+}
+.author {
+  width: 205px;
+  font-size: 14px;
+}
+.live input {
+  width: 110px;
+}
+.review {
+  margin-top: 24px;
+  max-width: 840px;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.reviewRows {
+  max-height: 40vh;
+  overflow: auto;
+  border-bottom: 1px solid #ccd8d3;
+  margin: 18px 0;
+}
+.reviewRows article {
+  display: block;
+}
+.review input {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+}
+.danger {
+  border-color: #a83631;
+  color: #8d231e;
+}
+button.danger:enabled:hover {
+  background: #8d231e;
+  color: white;
+}
+@media (max-width: 640px) {
+  .author {
+    width: 100%;
+  }
+  .review {
+    padding: 16px;
+  }
+}

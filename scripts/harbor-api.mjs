@@ -88,7 +88,7 @@ export async function snapshot(api, channel, limit) {
   return { format: 'harbor-1', rows };
 }
 
-export async function review(api, channel, data) {
+export async function review(api, channel, data, progress = () => {}) {
   if (data.selected !== true)
     throw Error('Use Export selected in MessageHarbor to prepare a moderation file.');
   const rows = data.rows;
@@ -104,9 +104,7 @@ export async function review(api, channel, data) {
   const verified = [];
   const blank = [];
   // Fetch up to 100 neighboring messages per read, keeping only selected IDs.
-  for (const row of [...rows].sort((a, b) =>
-    a.id === b.id ? 0 : BigInt(a.id) > BigInt(b.id) ? -1 : 1,
-  )) {
+  for (const row of [...rows].sort(newest)) {
     if (!pending.has(row.id)) continue;
     const batch = await api(
       '/channels/' + channel.id + '/messages?limit=100&before=' + (BigInt(row.id) + 1n),
@@ -130,6 +128,7 @@ export async function review(api, channel, data) {
       verified.push(live);
       pending.delete(m.id);
     }
+    progress(rows.length - pending.size);
     if (pending.has(row.id))
       throw Error('Message ' + row.id + ' is unavailable. Review a fresh selection.');
   }
@@ -140,10 +139,53 @@ export async function review(api, channel, data) {
   return verified;
 }
 
+const newest = (a, b) => (a.id === b.id ? 0 : BigInt(a.id) > BigInt(b.id) ? -1 : 1);
+const recent = (id) =>
+  Number(BigInt(id) >> 22n) + 1420070400000 > Date.now() - 14 * 86400000 + 60000;
+
+export function deletionPlan(rows) {
+  const eligible = rows.filter((row) => recent(row.id)).length;
+  const single = rows.length - eligible + (eligible % 100 === 1 ? 1 : 0);
+  return { total: rows.length, single, batches: Math.ceil((rows.length - single) / 100) };
+}
+
+// History can briefly lag behind an accepted delete. Retry reads only.
+export async function checkRemoved(api, channel, rows, wait = sleep) {
+  const base = '/channels/' + channel.id + '/messages';
+  const sorted = [...rows].sort(newest);
+  let remaining = sorted;
+  for (const delay of [0, 350, 1000, 2000]) {
+    if (delay) await wait(delay);
+    const unresolved = [];
+    for (let i = 0; i < remaining.length;) {
+      const top = remaining[i].id;
+      const history = await api(base + '?limit=100&before=' + (BigInt(top) + 1n));
+      const found = new Set(history.map((m) => m.id));
+      const floor = history.length === 100 ? BigInt(history.at(-1).id) : 0n;
+      if (floor > BigInt(top)) throw Error('Discord returned an unexpected history range.');
+      if (!history.length) {
+        // Missing Read Message History permission also yields an empty list.
+        try {
+          await api(base + '/' + top);
+          unresolved.push(...remaining.slice(i));
+        } catch (error) {
+          if (error.status !== 404 || error.discordCode !== 10008) throw error;
+        }
+        break;
+      }
+      while (i < remaining.length && BigInt(remaining[i].id) >= floor) {
+        if (found.has(remaining[i].id)) unresolved.push(remaining[i]);
+        i++;
+      }
+    }
+    remaining = unresolved;
+    if (!remaining.length) break;
+  }
+  return remaining.map((row) => row.id);
+}
+
 export async function removeReviewed(api, channel, rows, report, starting = () => {}) {
   const base = '/channels/' + channel.id + '/messages';
-  const recent = (id) =>
-    Number(BigInt(id) >> 22n) + 1420070400000 > Date.now() - 14 * 86400000 + 60000;
   for (let i = 0; i < rows.length;) {
     const batch = [];
     // Advance only over a contiguous run so mixed ages never skip a row.

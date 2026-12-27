@@ -37,7 +37,8 @@
     "version:set": "node scripts/set-version.js",
     "moderate": "node scripts/harbor.mjs",
     "bench": "vite-node src/harbor/benchmark.ts",
-    "test:harbor": "node --test scripts/harbor.test.mjs && vitest run src/harbor src/services/packageZipReader.test.ts src/services/packageValidation.test.ts src/services/packageStreamService.test.ts"
+    "test:harbor": "node --test scripts/harbor.test.mjs scripts/harbor-local.test.mjs scripts/harbor-scale.test.mjs && vitest run src/harbor src/utils/jsonParser.test.ts src/utils/csvParser.test.ts src/services/packageZipReader.test.ts src/services/packageValidation.test.ts src/services/packageStreamService.test.ts",
+    "start": "node scripts/harbor-local.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.13.5",

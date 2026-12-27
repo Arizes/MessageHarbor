@@ -11,6 +11,8 @@ export interface Query {
   channel: string;
   files: boolean;
   examples: number[];
+  author?: string;
+  topic?: string;
 }
 
 function terms(text: string) {
@@ -24,8 +26,16 @@ function terms(text: string) {
 
 export class Archive {
   private postings = new Map<string, number[]>();
+  private all: number[];
+  private authors = new Map<string, number[]>();
   constructor(readonly rows: Row[]) {
-    rows.forEach(({ content }, i) => {
+    this.all = rows.map((_, i) => i);
+    rows.forEach(({ content, author }, i) => {
+      if (author) {
+        const list = this.authors.get(author);
+        if (list) list.push(i);
+        else this.authors.set(author, [i]);
+      }
       for (const word of terms(content)) {
         const list = this.postings.get(word);
         if (list) list.push(i);
@@ -34,12 +44,12 @@ export class Archive {
     });
   }
 
-  search({ text, channel, files, examples }: Query) {
+  search({ text, channel, files, examples, author }: Query) {
     const words = terms(text);
-    const lists = Array.from(words, (term) => this.postings.get(term) ?? []).sort(
-      (a, b) => a.length - b.length,
-    );
-    let hits = lists.shift() ?? this.rows.map((_, i) => i);
+    const lists = Array.from(words, (term) => this.postings.get(term) ?? []);
+    if (author) lists.push(this.authors.get(author.trim()) ?? []);
+    lists.sort((a, b) => a.length - b.length);
+    let hits = lists.shift() ?? this.all;
     for (const list of lists) {
       if (!hits.length) break;
       let j = 0;

@@ -125,3 +125,39 @@ test('ZIP skips invalid IDs and exact duplicates, keeping array attachments', as
     readFixture({ 'messages.json': JSON.stringify([row, { ...row, Contents: 'changed' }]) }),
   ).rejects.toThrow(/duplicate/);
 });
+
+import { TopicRanker } from './topic';
+test('topic search deduplicates texts, caches results, respects cancellation and author filters', async () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    id: String(i),
+    timestamp: '',
+    content: 'test ' + (i % 50),
+    label: 'demo',
+    channel: '1',
+    author: String(i % 2),
+    attachments: [],
+  }));
+  const db = new Archive(rows);
+  const ranker = new TopicRanker();
+  let count = 0;
+  async function score(texts: string[]) {
+    count += texts.length;
+    return texts.map((t) => (t === 'test 2' ? 0.9 : 0.1));
+  }
+  const hits = db.search({ ...q, author: '0', text: 'test' });
+  expect(hits).toHaveLength(500);
+  const run = (topic: string, stop = false) =>
+    ranker.rank(
+      rows,
+      hits,
+      topic,
+      () => {},
+      () => stop,
+      score,
+    );
+  expect(await run('example')).toHaveLength(20);
+  expect(await run('example')).toHaveLength(20);
+  expect(count).toBe(25);
+  expect(await run('cancel', true)).toHaveLength(0);
+  expect(count).toBe(25);
+});

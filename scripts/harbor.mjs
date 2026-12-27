@@ -1,6 +1,14 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
-import { discord, serverChannel, snapshot, review, removeReviewed } from './harbor-api.mjs';
+import {
+  discord,
+  serverChannel,
+  snapshot,
+  review,
+  removeReviewed,
+  checkRemoved,
+  deletionPlan,
+} from './harbor-api.mjs';
 
 async function run() {
   const [action, id, path, limit] = process.argv.slice(2);
@@ -11,10 +19,13 @@ async function run() {
   const api = discord(process.env.DISCORD_BOT_TOKEN);
   const channel = await serverChannel(api, id);
   if (action === 'export') {
-    const exists = await access(path).then(() => true, (error) => {
-      if (error.code === 'ENOENT') return false;
-      throw error;
-    });
+    const exists = await access(path).then(
+      () => true,
+      (error) => {
+        if (error.code === 'ENOENT') return false;
+        throw error;
+      },
+    );
     if (exists) throw Error('Choose a new file name. The export already exists.');
     const data = await snapshot(api, channel, Number(limit ?? 1000));
     const blank = data.rows.filter((row) => !row.content && !row.attachments.length).length;
@@ -38,6 +49,7 @@ async function run() {
       }),
     );
   console.log(rows.length, 'messages in server', channel.guild_id, 'channel', channel.id);
+  console.log('Estimated requests', deletionPlan(rows));
   if (action === 'review') return;
   if (!process.stdin.isTTY) throw Error('Deletion requires an interactive terminal.');
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
@@ -75,6 +87,12 @@ async function run() {
     }
     throw error;
   }
+  const unresolved = await checkRemoved(api, channel, current);
+  if (unresolved.length)
+    throw Error(
+      'Still visible after verification. Check these IDs in Discord: ' + unresolved.join(', '),
+    );
+  console.log('Checked channel history. No selected messages remain visible.');
 }
 
 run().catch((e) => {
