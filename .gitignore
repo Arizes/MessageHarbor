@@ -9,6 +9,8 @@ discrub-chrome.zip
 discrub-firefox.zip
 
 # Environment / secrets
+*.harbor.json
+!/tsconfig.harbor.json
 .env
 .env.*
 !.env.example

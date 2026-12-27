@@ -1,13 +1,6 @@
 import { t as translate } from '@/i18n';
 import type { ParsedPackage, PackageValidationResult } from '@/features/package/packageTypes';
-
-/** Thrown when a package cannot be read or is missing what Discrub needs. */
-export class PackageParseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PackageParseError';
-  }
-}
+export { PackageParseError } from './packageParseError';
 
 /**
  * Validates a parsed package against the authenticated user (if any).

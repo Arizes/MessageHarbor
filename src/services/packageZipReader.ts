@@ -32,7 +32,7 @@ import {
   type UnzipDecoder,
   type AsyncFlateStreamHandler,
 } from 'fflate';
-import { PackageParseError } from './packageValidation';
+import { PackageParseError } from './packageParseError';
 
 export interface ReadPackageEntriesHandlers {
   /** Decided synchronously from the path, before any inflate. */
